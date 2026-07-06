@@ -1,5 +1,3 @@
-# DiGi.GIS.ML Wiki
-
 Machine learning utilities for GIS operations, including automated building footprint extraction and object classification from orthophoto imagery.
 
 * **Target Framework:** `net10.0`
