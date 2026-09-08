@@ -76,7 +76,7 @@ Two things about that invocation matter more than they look:
 
 ### Options
 
-Deployed as `user files/YearBuiltPredictionPipelineOptions.json`, copied to `bin` by `CopyUserFiles`. A committed `.json.template` sits beside it and is the authority on spelling: **a key the class does not declare is dropped in silence**, so a misspelt flag reads as an unchanged one.
+Deployed as `user files/YearBuiltPredictionPipelineOptions.json`, copied to `bin` by `CopyUserFiles`. The committed `files/YearBuiltPredictionPipelineOptions.json` sits beside it and is the authority on spelling: **a key the class does not declare is dropped in silence**, so a misspelt flag reads as an unchanged one.
 
 | Option | Default | Notes |
 |---|---|---|
