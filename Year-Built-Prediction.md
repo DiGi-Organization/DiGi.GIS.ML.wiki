@@ -6,6 +6,10 @@ The chain is: **orthophoto imagery → a frozen YOLO detector → per-year detec
 
 To retrain the regressor, see [[Training-the-Year-Built-Model]].
 
+### How the stored year is chosen
+
+A building can carry **several predictions** — one per run that scored it. `building_data."Predicted year built"` holds the **most frequent** of them, not the latest. `User year built` is the same rule over user entries: the most frequent value when several users gave a year. And `Calculated year built` — the column operators use — is the **user entry when one exists, otherwise the predicted year**: a fallback, not a third prediction.
+
 ---
 
 ## What the model actually learns
