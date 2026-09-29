@@ -13,7 +13,7 @@ Read [[Year-Built-Prediction]] first — in particular the section on what the l
 | SDK | .NET 10 |
 | Trainer | **`mlnet` CLI** — `dotnet tool install -g mlnet-win-x64` |
 | Data | Feature columns populated in `building_data` for every county being trained on |
-| Labels | `year_built_data` rows for those counties |
+| Labels | the stored `User year built` column of `building_data` for those counties, written by the Year Built building-data update (ZiolkowskiJakub/DiGi.GIS.PostgreSQL#94) |
 
 > [!IMPORTANT]
 > **Model Builder in Visual Studio 2026 cannot train this.** Its `Microsoft.ML.AutoML.dll` binds `Microsoft.CodeAnalysis.CSharp` **4.9.0.0** and ships no copy of it; VS 2026 ships Roslyn **5.900**. Hitting *Train* fails with `Could not load file or assembly 'Microsoft.CodeAnalysis.CSharp, Version=4.9.0.0'`. This is not fixable from the `.mbconfig` — `Entity.FromExpression` sits in the sweepable-pipeline core, not in the tuner, so changing `Tuner` does not avoid it. Use the CLI, which carries its own dependency closure.
@@ -56,15 +56,15 @@ Re-run Step 1 before continuing.
 ```powershell
 cd <repo>\DiGi.GIS.ML
 dotnet bin\YearBuiltPredictionTrainingTableConsoleApp.dll `
-  --output "..\DiGi.Test\user files\reports\training_all.tsv" `
-  --counties 104106,75125,80328,5
+  --output "user files\reports\YearBuiltTraining.tsv" `
+  --counties 104106,80328,75125,204,5
 ```
 
-It reads labels through `yearbuiltdata/referencesbycountyid` + `itemsbyreferences`, projects features through `DiGi.GIS.IO.Query.YearBuiltPredictionInputColumns` — the same allow-list the inference path uses, so training and scoring cannot drift — and writes a fixed **174-column** schema: `Reference`, 172 features, `Year built`.
+It reads the label as a paged read of the stored `User year built` column of `building_data`, projects features through `DiGi.GIS.IO.Query.YearBuiltPredictionInputColumns` — the same allow-list the inference path uses, so training and scoring cannot drift — and writes a fixed **174-column** schema: `Reference`, 172 features, `Year built`.
 
 Two guards built into it:
 
-- **Labels come from a non-prediction entry only.** Every stored `YearBuiltData` on these counties also carries the *previous model's* answer, stamped 2025-05-29, disagreeing with the user-supplied year on 26–28 % of records. Taking whichever year a record lists first would train the model on its own predecessor.
+- **The label is read, not re-derived.** The column was written once by the Year Built building-data update from the most frequent exact user year; a county the update has not reached returns no labels and is skipped with a warning rather than trained on.
 - **Every allow-list column is materialised**, defaulted when the source omitted it, because detection columns exist per county only for the years that county's imagery covers. Counties would not otherwise concatenate.
 
 Read the warning it prints. `N of 174 columns never vary` is the check that Step 2 actually landed — after a good run only a handful should be constant (single-county administrative values, and the two dead population years).
@@ -82,7 +82,9 @@ mlnet regression `
   --name YearBuiltPrediction -o <output folder>
 ```
 
-`--split-ratio 0.2` matches the incumbent's `TrainValidateSplitValidationOption`. The CLI writes a `.mlnet`, a `.mbconfig` and the generated `consumption` / `evaluate` / `training` C# files.
+`--split-ratio 0.2` matches the incumbent's `TrainValidateSplitValidationOption`. The CLI takes no `--config`; the committed `.mbconfig` is the record of the settings, and the flags mirror it (`LabelColumn` `Year built`, ignore `Reference`, `--split-ratio 0.2`, `--train-time 3600`). The CLI writes a `.mlnet`, a `.mbconfig` and the generated `consumption` / `evaluate` / `training` C# files.
+
+Train a **twin** with the same settings on the non-holdout FNV-1a rows only (1 in 5 of the references, `hash % 5 == 0` is the holdout): the shipped model is trained on every row and cannot be honestly scored on any of them, so the twin is the measurement vehicle the bar is applied to — the shipped model's own holdout figure is kept, flagged contaminated, for the contrast.
 
 Observed on 20 241 rows: LightGbm leads throughout and the search **plateaus early** — the best R² moved from 0.8858 at 18 models to 0.8892 at 323. The tuner spends most of its budget on FastForest (166 of 186 trials in one sample) while every leading result is LightGbm, so a longer `--train-time` buys little.
 
@@ -95,15 +97,15 @@ The generated `ModelInput` binds by display name, so the members come out as `Fl
 Score both models on the same holdouts, and report `Create.YearBuiltPredictionAccuracyResult` for each against:
 
 * constant 2008
-* constant train mean
 * first detection year
+* the incumbent, through the deployed path (the model installed as `OrtoBuildingDetectionModel.mlnet` — run the evaluation **before** swapping the committed file, or the row scores the new model against itself)
 
 on two splits:
 
-* **random 20 %** — comparable with the incumbent's methodology
-* **grouped by `Subdivision Id`**, no subdivision spanning train and holdout — the control for memorised neighbourhoods. The heuristic drops from R² 0.783 to 0.506 between the two, so a model that holds up on the random split and collapses on the grouped one is reading the map, not the imagery
+* **random 20 % (by reference)** — FNV-1a of the reference, 1 in 5, comparable with the incumbent's methodology
+* **grouped 20 % (by subdivision)** — FNV-1a of the subdivision identifier, no subdivision spanning train and holdout, the control for memorised neighbourhoods. On the 2026-09-29 table the heuristic scores R² 0.652 random against 0.644 grouped, so a model that holds up on the random split and collapses on the grouped one is reading the map, not the imagery
 
-**The bar is MAE ≤ 0.449 / R² ≥ 0.783**, not "beat 0.9010".
+**The bar is the first-detection heuristic's figure on the FNV-1a holdout — beat MAE 0.434, RMSE 1.730 and R² 0.786 simultaneously**, not "beat 0.9010" and not "beat the incumbent's historical figure". Beating R² alone is not sufficient (ZiolkowskiJakub/DiGi.GIS.ML#4).
 
 ## Step 6 — Record provenance
 

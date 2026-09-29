@@ -16,7 +16,7 @@ A building can carry **several predictions** — one per run that scored it. `bu
 
 Worth understanding before trusting a number from it.
 
-The label is **not** a historical construction year. It is *the first year the building appears in the orthophoto series*, floored at the earliest imagery year. Across the four labelled counties, **84 % of rows carry `2008`**, the earliest year available, and there are only 17 distinct values.
+The label is **not** a historical construction year. It is *the first year the building appears in the orthophoto series*, floored at the earliest imagery year. Since 2026-09 the training label is read from the stored `User year built` column of `building_data` — the most frequent exact user year, written by the national Year Built building-data update and never re-derived on the client. Across the five labelled counties (24 047 rows as of 2026-09-29), **84.2 % of rows carry `2008`**, the earliest year available, and there are 18 distinct values.
 
 That has a consequence the metrics make plain. A rule with no machine learning in it — *"predict the first year the detector fires"* — reproduces the label exactly on **88.8 %** of rows:
 
@@ -29,6 +29,8 @@ That has a consequence the metrics make plain. A rule with no machine learning i
 Measured on a seeded random 20 % holdout of 20 241 rows, 2026-09-02.
 
 So an R² near 0.9 is not the achievement it looks like: constant-2008 scores *negative*, and the trivial heuristic already reaches 0.783. **Any retrain has to be compared against these baselines**, not against zero and not against the incumbent's historical figure alone.
+
+The bar a retrain must clear is the heuristic's figure on the FNV-1a holdout — MAE 0.434, RMSE 1.730 and R² 0.786, all three at once ([DiGi.GIS.ML#4](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/4)). The 2026-09-29 retrain on the stored-column labels (adding the newly labelled county 204) was measured against it and **held** — the shipped model is still the 2026-09-02 one, and the repository's provenance records the full measurement.
 
 ---
 
