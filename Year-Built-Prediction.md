@@ -30,7 +30,30 @@ Measured on a seeded random 20 % holdout of 20 241 rows, 2026-09-02.
 
 So an R² near 0.9 is not the achievement it looks like: constant-2008 scores *negative*, and the trivial heuristic already reaches 0.783. **Any retrain has to be compared against these baselines**, not against zero and not against the incumbent's historical figure alone.
 
-The bar a retrain must clear is the heuristic's figure on the FNV-1a holdout — MAE 0.434, RMSE 1.730 and R² 0.786, all three at once ([DiGi.GIS.ML#4](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/4)). The 2026-09-29 retrain on the stored-column labels (adding the newly labelled county 204) was measured against it and **held** — the shipped model is still the 2026-09-02 one, and the repository's provenance records the full measurement.
+The bar a retrain must clear is the heuristic's figure on the FNV-1a holdout: MAE 0.434, RMSE 1.730 and R² 0.786, all three at once ([DiGi.GIS.ML#4](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/4)). The 2026-09-29 retrain on the stored-column labels, which added the newly labelled county 204, was measured against it and **held**.
+
+### The shipped model (2026-10-08)
+
+The model shipped on 2026-10-08 ([DiGi.GIS.ML#13](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/13)) was trained on the detections of the retrained YOLO detector **`train9_fresh`** ([DiGi.GIS.YOLO.UI#12](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/12)). It covers 25 008 labelled buildings over 217 counties.
+
+| | SHA-256 |
+|---|---|
+| Regressor `OrtoBuildingDetectionModel.mlnet` | `2e120f495e830f0917cace33ad21c5c4c7bb0c4e8f1711a363682932b7c0b7fa` |
+| Detector `model.pt` (`train9_fresh`, YOLO26x) | `2dd833e438ffcb1352ae7675063c9f0c97ca1c39ce6410a0bfab96e8b3cbdc9a` |
+
+**The two ship as a pair.** The regressor is fitted to `train9_fresh` features. Scoring a county whose stored detection columns still come from `train8` hands it features it was never fitted on, and nothing refuses it, because the columns are populated, just by the wrong detector. Every county is therefore rewritten with `train9_fresh` detections before it is scored ([DiGi.GIS.YOLO.UI#23](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/23)).
+
+A twin was trained without the holdout and scored through the deployed path, on buildings it never saw:
+
+| Carve | n | first detection year (MAE / RMSE / R²) | model (MAE / RMSE / R²) |
+|---|---|---|---|
+| full table, random 20 % | 4 956 | 0.358 / 1.797 / 0.791 | **0.338 / 1.271 / 0.896** |
+| clean (no detector or model has seen them) | 179 | 1.894 / 4.283 / −0.08 | **1.251 / 2.609 / 0.601** |
+| old estate without 204 (the #4 carve) | 4 012 | 0.285 / 1.583 / 0.821 | **0.277 / 1.129 / 0.909** |
+
+It beats the heuristic on all three metrics at once on these carves; the full measurement is in the repository's provenance. The better detector makes the heuristic itself stronger: on the #4 carve its MAE drops from 0.434 to 0.285. A bar fixed against an old detector's heuristic is therefore no longer the right reference; compare a model against the heuristic computed on the same detections.
+
+**Read the evaluation's `deployed path` row.** `YearBuiltPredictionEvaluationConsoleApp` scores a `--model` through ML.NET's `TextLoader` (the `retrained` row). For the same model, that row reads about 0.07–0.09 years higher MAE than the production binding. The cause is not yet established.
 
 ---
 
@@ -41,8 +64,8 @@ The bar a retrain must clear is the heuristic's figure on the FNV-1a holdout —
 | | |
 |---|---|
 | Runtime | .NET 10 |
-| Python | 3.9+ with `ultralytics` and `torch`. A CUDA build is strongly recommended — inference runs at roughly **75–90 images/second** on GPU |
-| YOLO weights | `model.pt`, in `user files/YOLO/models/` of the runner |
+| Python | 3.9+ with **`ultralytics==8.4.165`** and `torch`. The shipped YOLO26x detector does not load under 8.3.130, and the runner's preflight refuses it. A CUDA build is strongly recommended: inference runs at roughly **75–90 images/second** on GPU |
+| YOLO weights | `model.pt` (`train9_fresh`), in `user files/YOLO/models/` of the runner, shipped together with the regressor above |
 | WebAPI key | `GIS_WebAPI_Client.conf` with `Key="…"`, required only when a write flag is on |
 | Disk | ~10 images per building at ~13 KB each. A 5 500-building county is ~0.9 GB; a 45 000-building county is ~5 GB |
 

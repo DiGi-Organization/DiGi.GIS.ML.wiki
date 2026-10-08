@@ -82,7 +82,9 @@ mlnet regression `
   --name YearBuiltPrediction -o <output folder>
 ```
 
-`--split-ratio 0.2` matches the incumbent's `TrainValidateSplitValidationOption`. The CLI takes no `--config`; the committed `.mbconfig` is the record of the settings, and the flags mirror it (`LabelColumn` `Year built`, ignore `Reference`, `--split-ratio 0.2`, `--train-time 3600`). The CLI writes a `.mlnet`, a `.mbconfig` and the generated `consumption` / `evaluate` / `training` C# files.
+`--split-ratio 0.2` matches the incumbent's `TrainValidateSplitValidationOption`. The CLI writes a `.mlnet`, a `.mbconfig` and the generated `consumption` / `evaluate` / `training` C# files.
+
+**Or train from a config, as the 2026-10-08 model was.** `mlnet train --training-config <file>.mbconfig` reruns a recorded configuration exactly: the column purposes, formats and categorical flags, the label, the split and the time budget. Copy the committed `.mbconfig` next to the output, set `DataSource.FilePath` to the new table, empty `RunHistory.Trials`, and point `RunHistory.ModelFilePath` at the new output, so it does not overwrite a model you still need. The committed `.mbconfig` records the configuration the shipped model was trained with. Since 2026-10-08 that config does **not** mark the text columns categorical (AutoML featurizes them as text) and converts `Is residential` / `Is occupied` from booleans. That changes the generated `ModelOutput`, so carry the regenerated output types into `consumption.cs` and keep its hand-maintained `MLNetModelPath` resolver.
 
 Train a **twin** with the same settings on the non-holdout FNV-1a rows only (1 in 5 of the references, `hash % 5 == 0` is the holdout): the shipped model is trained on every row and cannot be honestly scored on any of them, so the twin is the measurement vehicle the bar is applied to — the shipped model's own holdout figure is kept, flagged contaminated, for the contrast.
 
@@ -100,12 +102,14 @@ Score both models on the same holdouts, and report `Create.YearBuiltPredictionAc
 * first detection year
 * the incumbent, through the deployed path (the model installed as `OrtoBuildingDetectionModel.mlnet` — run the evaluation **before** swapping the committed file, or the row scores the new model against itself)
 
+**Read every model through the deployed path.** `--model` is scored through ML.NET's `TextLoader` (the `retrained` row). For one and the same model, that reads about 0.07–0.09 years higher MAE than the production binding, with RMSE and R² within 0.01; the cause is not yet established. To score the *twin* the way production will, copy it as `OrtoBuildingDetectionModel.mlnet` into an empty folder and run the evaluation app from there: the model resolver checks the current directory first, so the `deployed path` row is then the twin.
+
 on two splits:
 
 * **random 20 % (by reference)** — FNV-1a of the reference, 1 in 5, comparable with the incumbent's methodology
-* **grouped 20 % (by subdivision)** — FNV-1a of the subdivision identifier, no subdivision spanning train and holdout, the control for memorised neighbourhoods. On the 2026-09-29 table the heuristic scores R² 0.652 random against 0.644 grouped, so a model that holds up on the random split and collapses on the grouped one is reading the map, not the imagery
+* **grouped 20 % (by subdivision)** — FNV-1a of the subdivision identifier, no subdivision spanning train and holdout, the control for memorised neighbourhoods. On the 2026-09-29 table the heuristic scores R² 0.652 random against 0.644 grouped, so a model that holds up on the random split and collapses on the grouped one is reading the map, not the imagery. **The grouped row is not valid for a twin trained on the non-holdout *references*:** most rows of a subdivision carve were in its training data (the 2026-10-08 twin scored a contaminated 0.134 there). A grouped measurement needs its own twin, trained without the grouped carve
 
-**The bar is the first-detection heuristic's figure on the FNV-1a holdout — beat MAE 0.434, RMSE 1.730 and R² 0.786 simultaneously**, not "beat 0.9010" and not "beat the incumbent's historical figure". Beating R² alone is not sufficient (ZiolkowskiJakub/DiGi.GIS.ML#4).
+**The bar is the first-detection heuristic's figure on the FNV-1a holdout — beat MAE 0.434, RMSE 1.730 and R² 0.786 simultaneously**, not "beat 0.9010" and not "beat the incumbent's historical figure". Beating R² alone is not sufficient (ZiolkowskiJakub/DiGi.GIS.ML#4). Those figures were the heuristic on `train8` detections. After a detector change, compute the heuristic on the **same** detections the model is trained on. The 2026-10-08 retrain on `train9_fresh` faced a stronger heuristic (MAE 0.285 on the same carve) and beat it at 0.277 / 1.129 / 0.909 ([[Year-Built-Prediction]]).
 
 ## Step 6 — Record provenance
 
