@@ -1,14 +1,16 @@
 # Year Built Prediction
 
-Predicts the construction year of a building from how it appears in the orthophoto record, combined with what is stored about it in `building_data`.
+Predicts the construction year of a building from how it appears in the orthophoto record, read through the per-year detection columns the pipeline stores in `building_data`.
 
-The chain is: **orthophoto imagery → a frozen YOLO detector → per-year detection columns → an ML.NET regressor → a predicted year**. This repository owns the last two steps; [DiGi.GIS.YOLO.UI](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI) owns the orchestration.
+The chain is: **orthophoto imagery → a frozen YOLO detector → per-year detection columns → detector-only dating → a predicted year**. Dating is the first-detection rule: the first year the detector saw the building at confidence ≥ 0.5, falling back to the first year it was seen at all — and every stored prediction carries its identity, `first-confident-detection@0.5`. This repository owns that rule and the stored-year contract; [DiGi.GIS.YOLO.UI](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI) owns the orchestration.
 
-To retrain the regressor, see [[Training-the-Year-Built-Model]].
+The ML.NET regressor that used to do the dating is retired from production and kept as the evaluation baseline any new model must beat; to retrain it, see [[Training-the-Year-Built-Model]].
 
 ### How the stored year is chosen
 
 A building can carry **several predictions** — one per run that scored it. `building_data."Predicted year built"` holds the **most frequent** of them, not the latest. `User year built` is the same rule over user entries: the most frequent value when several users gave a year. And `Calculated year built` — the column operators use — is the **user entry when one exists, otherwise the predicted year**: a fallback, not a third prediction.
+
+Each history entry also carries **what produced it** — `first-confident-detection@0.5` on current runs, a model SHA-256 on the regressor-era ones — so the stored history still tells one predictor's predictions from another's.
 
 ---
 
@@ -18,7 +20,7 @@ Worth understanding before trusting a number from it.
 
 The label is **not** a historical construction year. It is *the first year the building appears in the orthophoto series*, floored at the earliest imagery year. Since 2026-09 the training label is read from the stored `User year built` column of `building_data` — the most frequent exact user year, written by the national Year Built building-data update and never re-derived on the client. Across the five labelled counties (24 047 rows as of 2026-09-29), **84.2 % of rows carry `2008`**, the earliest year available, and there are 18 distinct values.
 
-That has a consequence the metrics make plain. A rule with no machine learning in it — *"predict the first year the detector fires"* — reproduces the label exactly on **88.8 %** of rows:
+That has a consequence the metrics make plain. A rule with no machine learning in it — *"predict the first year the detector fires"* — reproduces the label exactly on **88.8 %** of rows, and is now the production dating rule:
 
 | Predictor | MAE (years) | RMSE | R² |
 |---|---|---|---|
@@ -34,14 +36,17 @@ The bar a retrain must clear is the heuristic's figure on the FNV-1a holdout: MA
 
 ### The shipped model (2026-10-08)
 
-The model shipped on 2026-10-08 ([DiGi.GIS.ML#13](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/13)) was trained on the detections of the retrained YOLO detector **`train9_fresh`** ([DiGi.GIS.YOLO.UI#12](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/12)). It covers 25 008 labelled buildings over 217 counties.
+The model shipped on 2026-10-08 ([DiGi.GIS.ML#13](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/13)) was trained on the detections of the retrained YOLO detector **`train9_fresh`** ([DiGi.GIS.YOLO.UI#12](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/12)) and covers 25 008 labelled buildings over 217 counties. It is **no longer the production predictor** — dating is detector-only now — but remains the baseline every new model must beat.
 
-| | SHA-256 |
+| | Identity |
 |---|---|
-| Regressor `OrtoBuildingDetectionModel.mlnet` | `2e120f495e830f0917cace33ad21c5c4c7bb0c4e8f1711a363682932b7c0b7fa` |
-| Detector `model.pt` (`train9_fresh`, YOLO26x) | `2dd833e438ffcb1352ae7675063c9f0c97ca1c39ce6410a0bfab96e8b3cbdc9a` |
+| Detector `model.pt` (`train9_fresh`, YOLO26x) | SHA-256 `2dd833e438ffcb1352ae7675063c9f0c97ca1c39ce6410a0bfab96e8b3cbdc9a` |
+| Dating rule, stamped on every stored prediction | `first-confident-detection@0.5` |
+| Regressor `OrtoBuildingDetectionModel.mlnet` — the model below, parked | `2e120f495e830f0917cace33ad21c5c4c7bb0c4e8f1711a363682932b7c0b7fa` |
 
-**The two ship as a pair.** The regressor is fitted to `train9_fresh` features. Scoring a county whose stored detection columns still come from `train8` hands it features it was never fitted on, and nothing refuses it, because the columns are populated, just by the wrong detector. Every county is therefore rewritten with `train9_fresh` detections before it is scored ([DiGi.GIS.YOLO.UI#23](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/23)).
+**Dating is detector-only.** Each building's year comes from its per-year detection series alone — the first year the detector saw it at confidence ≥ 0.5, falling back to the first year it was seen at all. A building the detector never fired on is not dated: its stored `Predicted year built` is **cleared** rather than left stale, while its user entry is never touched, and a building with no stored imagery was never exported, so it is neither dated nor cleared ([DiGi.GIS.YOLO.UI#28](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/28)). The regressor, scored on counties it was not trained on, came out years too late where the rule matched them with MAE 0.15 — which is why it is the baseline rather than the predictor ([DiGi.GIS.ML#15](https://github.com/ZiolkowskiJakub/DiGi.GIS.ML/issues/15)).
+
+The rule still reads the stored detection columns, so a county's detections must have been written by `train9_fresh` before it is dated. A score-only run over columns `train8` wrote dates buildings from an old detector's series, and nothing refuses it, because the columns are populated, just by the wrong detector. Every county is therefore rewritten with `train9_fresh` detections before it is dated ([DiGi.GIS.YOLO.UI#23](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/23)).
 
 A twin was trained without the holdout and scored through the deployed path, on buildings it never saw:
 
@@ -65,7 +70,7 @@ It beats the heuristic on all three metrics at once on these carves; the full me
 |---|---|
 | Runtime | .NET 10 |
 | Python | 3.9+ with **`ultralytics==8.4.165`** and `torch`. The shipped YOLO26x detector does not load under 8.3.130, and the runner's preflight refuses it. A CUDA build is strongly recommended: inference runs at roughly **75–90 images/second** on GPU |
-| YOLO weights | `model.pt` (`train9_fresh`), in `user files/YOLO/models/` of the runner, shipped together with the regressor above |
+| YOLO weights | `model.pt` (`train9_fresh`), in `user files/YOLO/models/` of the runner — the only model file a run needs; the dating rule requires none |
 | WebAPI key | `GIS_WebAPI_Client.conf` with `Key="…"`, required only when a write flag is on |
 | Disk | ~10 images per building at ~13 KB each. A 5 500-building county is ~0.9 GB; a 45 000-building county is ~5 GB |
 
@@ -90,6 +95,8 @@ The watcher polls the file every 5 seconds, so a corrected conf takes effect wit
 ---
 
 ## Running the pipeline — `DiGi.GIS.YOLO.UI.ConsoleApp.exe`
+
+The tray recipe is the same run started for you: tray application → **Predict year built** forces the six step and write flags (`ExportImages`, `RunPrediction`, `Score`, `UpdateDetections`, `UpdateYearBuiltData`, `UpdatePredictedYearBuilt`) **on**, fixes `Resume: true`, and supplies the county identifiers and an absolute `ScratchDirectory`; `Years`, `Radiuses`, `Confidence` and `ModelPath` carry through at their defaults, and `CleanScratchDirectory` is the dialog's one choice.
 
 ### Command
 
@@ -121,7 +128,7 @@ Deployed as `user files/YearBuiltPredictionPipelineOptions.json`, copied to `bin
 | `Resume` | `true` | Skips images already exported |
 | `ExportImages` | `true` | Step 1 |
 | `RunPrediction` | `true` | Step 2 — off reuses the existing `results.bbrf` |
-| `Score` | `true` | Step 5, the regressor |
+| `Score` | `true` | Step 5 — dating, by the first-detection rule |
 | `UpdateDetections` | `true` | Writes the 90 detection columns |
 | `UpdateYearBuiltData` | `true` | Writes the dated history |
 | `UpdatePredictedYearBuilt` | `true` | Writes the latest value to `building_data` |
@@ -160,7 +167,7 @@ Turn the three write flags off. The run then reports what it *would* do without 
 
 ## Known behaviour worth expecting
 
-**Only buildings the detector fired on are scored.** A building it never detected has no per-year confidence series — the feature the regressor is built around — so it is skipped rather than scored on absent features. In practice this is a small minority: 4 of 20 241 across the four labelled counties.
+**Only buildings the detector fired on are dated.** A building it never detected has no detection series — the rule's only input — so it is skipped rather than dated on absent features, and its stored `Predicted year built` is **cleared** rather than left stale ([DiGi.GIS.YOLO.UI#28](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI/issues/28)); its user entry is untouched, and a building with no stored imagery was never exported, so it is neither dated nor cleared. In practice the never-detected are a small minority: 4 of 20 241 across the four labelled counties.
 
 **Orthophoto year coverage is county-specific, and thinner than 18 years suggests.** Świnoujście has ten genuine coverage years; the other eight carry between one and six stray images each. Słupski's sparse years were a different set. So detection columns exist for years that carry almost no data, and which years those are varies by county.
 
@@ -170,7 +177,7 @@ Turn the three write flags off. The run then reports what it *would* do without 
 
 ## Related
 
-* [[Training-the-Year-Built-Model]] — retraining the regressor
+* [[Training-the-Year-Built-Model]] — retraining the parked regressor, the evaluation baseline
 * [DiGi.GIS.YOLO.UI](https://github.com/ZiolkowskiJakub/DiGi.GIS.YOLO.UI) — the pipeline orchestrator and console runner
 * [DiGi.YOLO](https://github.com/ZiolkowskiJakub/DiGi.YOLO/wiki) — the detector and its Python scripts
 * [DiGi.GIS.IO](https://github.com/ZiolkowskiJakub/DiGi.GIS.IO) — `Query.YearBuiltPredictionInputColumns`, the feature allow-list
