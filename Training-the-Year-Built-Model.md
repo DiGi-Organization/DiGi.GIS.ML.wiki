@@ -13,7 +13,7 @@ Read [[Year-Built-Prediction]] first — in particular the section on what the l
 | SDK | .NET 10 |
 | Trainer | **`mlnet` CLI** — `dotnet tool install -g mlnet-win-x64` |
 | Data | Feature columns populated in `building_data` for every county being trained on |
-| Labels | the stored `User year built` column of `building_data` for those counties, written by the Year Built building-data update (ZiolkowskiJakub/DiGi.GIS.PostgreSQL#94) |
+| Labels | the stored `User year built` column of `building_data` for those counties, written by the Year Built building-data update (DiGi-Organization/DiGi.GIS.PostgreSQL#94) |
 
 > [!IMPORTANT]
 > **Model Builder in Visual Studio 2026 cannot train this.** Its `Microsoft.ML.AutoML.dll` binds `Microsoft.CodeAnalysis.CSharp` **4.9.0.0** and ships no copy of it; VS 2026 ships Roslyn **5.900**. Hitting *Train* fails with `Could not load file or assembly 'Microsoft.CodeAnalysis.CSharp, Version=4.9.0.0'`. This is not fixable from the `.mbconfig` — `Entity.FromExpression` sits in the sweepable-pipeline core, not in the tuner, so changing `Tuner` does not avoid it. Use the CLI, which carries its own dependency closure.
@@ -109,7 +109,7 @@ on two splits:
 * **random 20 % (by reference)** — FNV-1a of the reference, 1 in 5, comparable with the incumbent's methodology
 * **grouped 20 % (by subdivision)** — FNV-1a of the subdivision identifier, no subdivision spanning train and holdout, the control for memorised neighbourhoods. On the 2026-09-29 table the heuristic scores R² 0.652 random against 0.644 grouped, so a model that holds up on the random split and collapses on the grouped one is reading the map, not the imagery. **The grouped row is not valid for a twin trained on the non-holdout *references*:** most rows of a subdivision carve were in its training data (the 2026-10-08 twin scored a contaminated 0.134 there). A grouped measurement needs its own twin, trained without the grouped carve
 
-**The bar is the first-detection heuristic's figure on the FNV-1a holdout — beat MAE 0.434, RMSE 1.730 and R² 0.786 simultaneously**, not "beat 0.9010" and not "beat the incumbent's historical figure". Beating R² alone is not sufficient (ZiolkowskiJakub/DiGi.GIS.ML#4). Those figures were the heuristic on `train8` detections. After a detector change, compute the heuristic on the **same** detections the model is trained on. The 2026-10-08 retrain on `train9_fresh` faced a stronger heuristic (MAE 0.285 on the same carve) and beat it at 0.277 / 1.129 / 0.909 ([[Year-Built-Prediction]]).
+**The bar is the first-detection heuristic's figure on the FNV-1a holdout — beat MAE 0.434, RMSE 1.730 and R² 0.786 simultaneously**, not "beat 0.9010" and not "beat the incumbent's historical figure". Beating R² alone is not sufficient (DiGi-Organization/DiGi.GIS.ML#4). Those figures were the heuristic on `train8` detections. After a detector change, compute the heuristic on the **same** detections the model is trained on. The 2026-10-08 retrain on `train9_fresh` faced a stronger heuristic (MAE 0.285 on the same carve) and beat it at 0.277 / 1.129 / 0.909 ([[Year-Built-Prediction]]).
 
 ## Step 6 — Record provenance
 
@@ -122,4 +122,4 @@ Keep the previous `.mlnet` — it is needed to measure the next retrain against 
 ## Related
 
 * [[Year-Built-Prediction]] — what the model does, requirements, running the pipeline
-* [DiGi.GIS.IO](https://github.com/ZiolkowskiJakub/DiGi.GIS.IO) — `YearBuiltPredictionInputColumns`, the feature allow-list
+* [DiGi.GIS.IO](https://github.com/DiGi-Organization/DiGi.GIS.IO) — `YearBuiltPredictionInputColumns`, the feature allow-list
