@@ -25,7 +25,7 @@ Read [[Year-Built-Prediction]] first — in particular the section on what the l
 The regressor reads 172 feature columns. Ninety of them (the detection columns) and eighteen (the population columns) are created by *runs*, not by code, so a database that has never had those runs looks complete and yields a training table of defaults.
 
 ```powershell
-PowerShell -ExecutionPolicy Bypass -File "DiGi.Maintenance/Scripts/CheckBuildingDataColumns.ps1" -CountyId <id> -Group
+PowerShell -ExecutionPolicy Bypass -File "DiGi.GIS.WebAPI/Scripts/CheckBuildingDataColumns.ps1" -CountyId <id> -Group
 ```
 
 Expect `TOTAL 172 / 172`. If detection or population read `0 / 90` or `0 / 18`, stop and do Step 2.
